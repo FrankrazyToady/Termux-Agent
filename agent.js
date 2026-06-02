@@ -1,30 +1,65 @@
-require("dotenv").config();
+console.log('Usage: node vibe-agent.js "your task"');require("dotenv").config();
 
+const fs = require("fs-extra");
 const OpenAI = require("openai");
+const simpleGit = require("simple-git");
+
+const git = simpleGit();
 
 const client = new OpenAI({
-  apiKey: process.env.OPENROUTER_API_KEY,
-  baseURL: "https://openrouter.ai/api/v1",
+apiKey: process.env.OPENROUTER_API_KEY,
+baseURL: "https://openrouter.ai/api/v1",
 });
 
-async function main() {
-  try {
-    const response = await client.chat.completions.create({
-      model: "openrouter/free",
-      messages: [
-        {
-          role: "user",
-          content: "Write a simple hello world Node.js application",
-        },
-      ],
-    });
+const task = process.argv.slice(2).join(" ");
 
-    console.log(
-      response.choices[0].message.content
-    );
-  } catch (err) {
-    console.error(err);
-  }
+async function run() {
+if (!task) {
+console.log('Usage: node vibe-agent.js "your task"')
+;return;
 }
 
-main();
+console.log("Thinking...");
+
+const response =
+await client.chat.completions.create({
+model: "openrouter/free",
+messages: [
+{
+role: "system",
+content:
+"You are a coding agent. Return only the code for a single file."
+},
+{
+role: "user",
+content: task
+}
+]
+});
+
+const output =
+response.choices[0].message.content;
+
+await fs.writeFile(
+"projects/generated.js",
+output
+);
+
+console.log("Generated file");
+
+await git.add(".");
+await git.commit(
+"AI Task: ${task}"
+);
+
+await git.push(
+"origin",
+"main"
+);
+
+console.log(
+"Committed and pushed"
+);
+}
+
+run().catch(console.error);
