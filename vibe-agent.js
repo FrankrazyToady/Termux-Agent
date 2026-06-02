@@ -1,84 +1,119 @@
 require("dotenv").config();
 
 const fs = require("fs-extra");
+const path = require("path");
 const OpenAI = require("openai");
 const simpleGit = require("simple-git");
 
 const git = simpleGit();
 
 const client = new OpenAI({
-apiKey: process.env.OPENROUTER_API_KEY,
-baseURL: "https://openrouter.ai/api/v1"
+  apiKey: process.env.OPENROUTER_API_KEY,
+  baseURL: "https://openrouter.ai/api/v1"
 });
 
 const task = process.argv.slice(2).join(" ");
 
 async function run() {
-if (!task) {
-console.log('Usage: node vibe-agent.js "your task"');
-process.exit(0);
+  if (!task) {
+    console.log('Usage: node vibe-agent.js "your task"');
+    process.exit(0);
+  }
+
+  try {
+    console.log("Generating project...");
+
+    const response =
+      await client.chat.completions.create({
+        model: "openrouter/free",
+        messages: [
+          {
+            role: "system",
+            content: `
+Return ONLY valid JSON.
+
+Format:
+
+{
+  "projectName": "project-name",
+  "files": {
+    "index.html": "...",
+    "style.css": "...",
+    "script.js": "...",
+    "README.md": "..."
+  }
 }
 
-try {
-console.log("Thinking...");
+No markdown.
+No explanations.
+Only JSON.
+`
+          },
+          {
+            role: "user",
+            content: task
+          }
+        ]
+      });
 
-const response =
-  await client.chat.completions.create({
-    model: "openrouter/free",
-    messages: [
-      {
-        role: "system",
-        content:
-          "You are an expert software engineer. Return only valid JavaScript code without markdown code fences."
-      },
-      {
-        role: "user",
-        content: task
-      }
-    ]
-  });
+    const raw =
+      response.choices[0].message.content.trim();
 
-const code =
-  response.choices[0].message.content;
+    const project =
+      JSON.parse(raw);
 
-await fs.ensureDir("projects");
+    const projectDir =
+      path.join(
+        "projects",
+        project.projectName ||
+        "generated-project"
+      );
 
-await fs.writeFile(
-  "projects/generated.js",
-  code
-);
+    await fs.ensureDir(projectDir);
 
-console.log(
-  "Generated: projects/generated.js"
-);
+    for (const [fileName, content]
+      of Object.entries(project.files)) {
 
-await git.add(".");
+      const filePath =
+        path.join(projectDir, fileName);
 
-try {
-  await git.commit(
-    `AI Task: ${task}`
-  );
-} catch (err) {
-  console.log(
-    "Nothing new to commit."
-  );
-}
+      await fs.outputFile(
+        filePath,
+        content
+      );
 
-await git.push(
-  "origin",
-  "main"
-);
+      console.log(
+        `Created ${fileName}`
+      );
+    }
 
-console.log(
-  "Committed and pushed to GitHub."
-);
+    await git.add(".");
 
-} catch (error) {
-console.error(
-"Agent Error:",
-error.message
-);
-}
+    try {
+      await git.commit(
+        `AI Project: ${task}`
+      );
+    } catch {
+      console.log(
+        "No changes to commit."
+      );
+    }
+
+    await git.push(
+      "origin",
+      "main"
+    );
+
+    console.log(
+      `Project saved: ${projectDir}`
+    );
+
+  } catch (err) {
+    console.error(
+      "Error:",
+      err.message
+    );
+  }
 }
 
 run();
